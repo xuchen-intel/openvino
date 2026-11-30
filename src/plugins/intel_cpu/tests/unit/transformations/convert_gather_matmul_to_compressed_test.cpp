@@ -37,19 +37,9 @@ class ConvertBGMToCompressed : public testing::WithParamInterface<ConvertBGMToCo
                                public TransformationTestsF {
 public:
     static std::string getTestCaseName(const testing::TestParamInfo<ConvertBGMToCompressedParams>& info) {
-        const auto shape_name = [](const ov::Shape& shape) {
-            std::string name = shape.empty() ? "Scalar" : "";
-            for (const auto dim : shape) {
-                if (!name.empty()) {
-                    name += "x";
-                }
-                name += std::to_string(dim);
-            }
-            return name;
-        };
         const auto& p = info.param;
-        return p.compressed_type.get_type_name() + "_Weights_" + shape_name(p.wei_shape) + "_ScaleZP_" +
-               shape_name(p.scale_zp_shape) + "_GroupSize_" + std::to_string(p.expected_group_size);
+        return p.compressed_type.get_type_name() + "_Weights_" + ov::test::utils::vec2str(p.wei_shape) + "_ScaleZP_" +
+               ov::test::utils::vec2str(p.scale_zp_shape) + "_GroupSize_" + std::to_string(p.expected_group_size);
     }
 
 protected:

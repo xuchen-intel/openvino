@@ -256,7 +256,6 @@ std::string replace_field(const std::string& requirements, const std::string& ke
     return requirements.substr(0, begin) + value + (end == std::string::npos ? "" : requirements.substr(end));
 }
 
-// The same version with another minor version, the length is kept
 std::string with_other_minor(const std::string& version) {
     auto result = version;
     auto& digit = result[result.find('.', result.find('.') + 1) - 1];
@@ -373,8 +372,6 @@ TEST_F(VersionCompatibilityCPU, CacheHeaderOfSameMajorVersionSupported) {
     EXPECT_FALSE(supported("x" + build_number));
 }
 
-// A cache entry produced by another minor version of the same major version is reused, another major version is
-// recompiled
 TEST_F(VersionCompatibilityCPU, CacheOfSameMajorVersionIsReused) {
     SKIP_IF_CURRENT_TEST_IS_DISABLED();
     const std::string cache_dir = ov::test::utils::generateTestFilePrefix() + "_cpu_version_cache";
@@ -384,7 +381,6 @@ TEST_F(VersionCompatibilityCPU, CacheOfSameMajorVersionIsReused) {
         cache_core.set_property(ov::cache_dir(cache_dir));
         return cache_core.compile_model(model, ov::test::utils::DEVICE_CPU).get_property(ov::loaded_from_cache);
     };
-    // produced by another OpenVINO: both the core header and the plugin descriptor carry its version
     std::string cached_build_number = build_number;
     const auto rewrite_cache = [&](const std::string& other_build_number) {
         const auto blobs = ov::test::utils::listFilesWithExt(cache_dir, "blob");
@@ -414,11 +410,9 @@ TEST_F(VersionCompatibilityCPU, CacheOfSameMajorVersionIsReused) {
     EXPECT_FALSE(compile());
     EXPECT_TRUE(compile());
 
-    // a reused entry is not rewritten, it keeps the other version
     rewrite_cache(with_other_minor(build_number));
     EXPECT_TRUE(compile());
 
-    // the version strings have the same length, so the descriptor size stays valid
     rewrite_cache(with_major(build_number, OPENVINO_VERSION_MAJOR + 1));
     EXPECT_FALSE(compile());
     EXPECT_TRUE(compile());

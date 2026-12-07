@@ -235,7 +235,6 @@ std::string build_runtime_requirements() {
 }
 
 bool is_openvino_version_compatible(std::string_view version) {
-    // <major>.<minor>.<patch>, optionally followed by "-<build info>"
     const auto numbers = version.substr(0, version.find('-'));
     const auto first_dot = numbers.find('.');
     const auto second_dot = numbers.find('.', first_dot == std::string_view::npos ? first_dot : first_dot + 1);
@@ -252,7 +251,9 @@ bool is_openvino_version_compatible(std::string_view version) {
         !is_number(numbers.substr(second_dot + 1))) {
         return false;
     }
-    // Internal operations stay compatible across minor and patch versions of the same major version
+    // Internal operations stay compatible across minor and patch versions of the same major version. Developers must
+    // not break the compatibility of internal operations within a major version: any incompatible change, including
+    // adding new internal operations, may only be introduced together with a major version change.
     return numbers.substr(0, first_dot) == std::to_string(OPENVINO_VERSION_MAJOR);
 }
 

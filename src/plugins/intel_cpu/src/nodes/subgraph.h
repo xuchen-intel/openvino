@@ -25,6 +25,7 @@
 #include "snippets/lowered/pass/pass.hpp"
 #include "snippets/op/subgraph.hpp"
 #include "snippets/pass/manager.hpp"
+#include "utils/cpu_capabilities.hpp"
 
 #if defined(OPENVINO_ARCH_ARM64)
 #    include "cpu/aarch64/cpu_isa_traits.hpp"
@@ -40,6 +41,11 @@ class Subgraph : public Node {
 public:
     Subgraph(const std::shared_ptr<ov::Node>& op, const GraphContext::CPtr& context);
     ~Subgraph() override = default;
+
+    // Host capabilities the node needs for the op: the ISA of the code generator (checked when the node is created)
+    // plus the brgemm precisions of its body (checked by BrgemmConfig when the body is lowered). Stored in the runtime
+    // requirements of compiled blobs (single source, see utils/cpu_capabilities.hpp).
+    static Capabilities requiredCapabilities(const std::shared_ptr<const ov::Node>& op);
 
     void getSupportedDescriptors() override {};
     void initSupportedPrimitiveDescriptors() override;

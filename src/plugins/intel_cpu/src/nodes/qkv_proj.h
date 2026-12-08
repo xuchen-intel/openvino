@@ -14,6 +14,7 @@
 #include "node.h"
 #include "openvino/core/node.hpp"
 #include "transformations/cpu_opset/x64/op/qkv_proj.hpp"
+#include "utils/cpu_capabilities.hpp"
 
 #if defined(OPENVINO_ARCH_X86_64)
 #endif
@@ -41,6 +42,9 @@ public:
                                      std::string& errorMessage,
                                      int concurrency = 0,
                                      uint64_t fcDynamicQuantizationGroupSize = 0) noexcept;
+    // Host capabilities the node needs for the op (its kernels are AMX only); checked by isSupportedOperation() and
+    // stored in the runtime requirements of compiled blobs (single source, see utils/cpu_capabilities.hpp).
+    static Capabilities requiredCapabilities(const std::shared_ptr<const ov::Node>& op);
 
 private:
     struct ExecutorBase {

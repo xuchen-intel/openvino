@@ -23,6 +23,7 @@
 #include "nodes/executors/subgraph.hpp"
 #include "nodes/node_config.h"
 #include "onednn/iml_type_mapper.h"
+#include "openvino/core/except.hpp"
 #include "openvino/core/node.hpp"
 #include "openvino/core/parallel.hpp"
 #include "openvino/core/type.hpp"
@@ -222,6 +223,8 @@ struct SubgraphShapeInferResult {
 
 static _ov_dnnl_cpu_isa getHostIsa() {
 #if defined(OPENVINO_ARCH_X86_64)
+    OPENVINO_ASSERT(dnnl::impl::cpu::x64::mayiuse(dnnl::impl::cpu::x64::avx2),
+                    "x86-64 Subgraph code generation requires AVX2 support");
     return dnnl::impl::cpu::x64::mayiuse(dnnl::impl::cpu::x64::avx512_core) ? dnnl::impl::cpu::x64::avx512_core
                                                                             : dnnl::impl::cpu::x64::avx2;
 #elif defined(OPENVINO_ARCH_ARM64)

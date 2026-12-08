@@ -677,6 +677,44 @@ TEST_F(RuntimeRequirementsCPU, smoke_ImportOnMoreCapableHostWarns) {
 #endif
 }
 
+TEST_F(RuntimeRequirementsCPU, smoke_ConflictingImportPrecisionWarns) {
+    SKIP_IF_CURRENT_TEST_IS_DISABLED();
+    // what an explicit bf16 request resolves to on this host (f32 without bf16 support)
+    const auto host_bf16 =
+        core.compile_model(model, ov::test::utils::DEVICE_CPU, ov::hint::inference_precision(ov::element::bf16))
+            .get_property(ov::hint::inference_precision);
+    auto f32_model = core.compile_model(model,
+                                        ov::test::utils::DEVICE_CPU,
+                                        plain_blob_config({ov::hint::inference_precision(ov::element::f32)}));
+    const auto f32_blob = export_blob(f32_model);
+    const auto warning = "requested inference precision";
+    const auto import_log = [&](const std::string& blob_to_import, const ov::AnyMap& config) {
+        LogCapture capture;
+        std::stringstream stream(blob_to_import);
+        auto imported = core.import_model(stream, ov::test::utils::DEVICE_CPU, plain_blob_config(config));
+        EXPECT_EQ(imported.get_property(ov::hint::inference_precision), ov::element::f32);  // the stored one
+        return capture.log();
+    };
+    const ov::AnyMap warn = {ov::log::level(ov::log::Level::WARNING)};
+    const auto with = [&](ov::element::Type precision) {
+        auto config = warn;
+        config.emplace(ov::hint::inference_precision(precision));
+        return config;
+    };
+    // no explicit request, or the same one: no warning
+    EXPECT_EQ(import_log(f32_blob, warn).find(warning), std::string::npos);
+    EXPECT_EQ(import_log(f32_blob, with(ov::element::f32)).find(warning), std::string::npos);
+    // bf16 is a conflict only where it does not resolve to f32
+    const auto log = import_log(f32_blob, with(ov::element::bf16));
+    EXPECT_EQ(log.find(warning) != std::string::npos, host_bf16 == ov::element::bf16) << log;
+    if (host_bf16 == ov::element::bf16) {
+        EXPECT_NE(log.find("requested inference precision bf16 is ignored"), std::string::npos) << log;
+        // without a log level the request is ignored silently
+        EXPECT_EQ(import_log(f32_blob, {ov::hint::inference_precision(ov::element::bf16)}).find(warning),
+                  std::string::npos);
+    }
+}
+
 #if defined(OPENVINO_ARCH_X86_64)
 // Golden blobs: compiled model blobs stored in the repository as data/blobs/*.blob, produced once by an earlier build.
 // They check that the current runtime still reads such blobs: blob layout, requirements descriptor and the serialized

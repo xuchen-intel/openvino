@@ -567,20 +567,29 @@ void store_producer_info(ov::Model& model, const Config& config) {
                       producer_info_key);
 }
 
-void apply_producer_precision(const ov::Model& model, Config& config) {
+std::optional<ov::element::Type> apply_producer_precision(const ov::Model& model, Config& config) {
     const auto stored = producer_info(model, producer_precision_key);
     if (!stored.has_value()) {
-        return;  // blob of an older producer: the host default applies
+        return std::nullopt;  // blob of an older producer: the host default applies
     }
     const ov::element::Type precision(stored.value());
+    ov::element::Type effective;
     if (precision == ov::element::bf16 || precision == ov::element::f16) {
         // same fallback as for an explicitly requested precision (Config::readProperties)
-        config.inferencePrecision = hasHardwareSupport(precision) ? precision : ov::element::f32;
+        effective = hasHardwareSupport(precision) ? precision : ov::element::f32;
     } else if (precision == ov::element::f32 || precision == ov::element::dynamic) {
-        config.inferencePrecision = precision;
+        effective = precision;
     } else {
         OPENVINO_THROW("[CPU] Cannot import compiled blob: invalid stored inference precision ", stored.value());
     }
+    // config.inferencePrecision is the request as resolved on this host (e.g. bf16 -> f32 without bf16 support), so
+    // a request that this host would have resolved to the stored precision anyway is not a conflict
+    const auto requested = config.inferencePrecision;
+    config.inferencePrecision = effective;
+    if (config.inferencePrecisionSetExplicitly && requested != effective) {
+        return requested;
+    }
+    return std::nullopt;
 }
 
 std::vector<std::string> capabilities_missing_on_producer(const ov::Model& model) {

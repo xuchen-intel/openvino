@@ -961,7 +961,13 @@ std::shared_ptr<ov::ICompiledModel> Plugin::deserialize_model(ModelDeserializerB
         _config.erase(it);
     }
     conf.readProperties(_config, modelType);
-    apply_producer_precision(*model, conf);
+    if (const auto ignored = apply_producer_precision(*model, conf);
+        ignored.has_value() && conf.logLevel >= ov::log::Level::WARNING) {
+        ov::util::LogHelper(ov::util::LOG_TYPE::_LOG_TYPE_WARNING, __FILE__, __LINE__).stream()
+            << "[CPU] The requested inference precision " << ignored.value()
+            << " is ignored for the imported compiled model: it was compiled for inference precision "
+            << conf.inferencePrecision << ", which is used. Compile the model with the requested precision instead.";
+    }
     if (const auto missing = capabilities_missing_on_producer(*model);
         !missing.empty() && conf.logLevel >= ov::log::Level::WARNING) {
         auto log = ov::util::LogHelper(ov::util::LOG_TYPE::_LOG_TYPE_WARNING, __FILE__, __LINE__);

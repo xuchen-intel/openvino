@@ -6,12 +6,14 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "config.h"
 #include "openvino/core/model.hpp"
+#include "openvino/core/type/element_type.hpp"
 
 namespace ov::intel_cpu {
 
@@ -63,8 +65,11 @@ void store_producer_info(ov::Model& model, const Config& config);
  * The transformed graph was built for that precision (e.g. the bf16-only passes), so it wins over the importing host's
  * default and over the import config. A stored bf16 / f16 falls back to f32 on a host without such hardware support,
  * as an explicitly requested one does. No-op for blobs without the stored precision.
+ *
+ * @return The explicitly requested precision (as resolved on this host) if it differs from the applied one, so that
+ *         the caller can warn that the request is ignored; std::nullopt otherwise.
  */
-void apply_producer_precision(const ov::Model& model, Config& config);
+std::optional<ov::element::Type> apply_producer_precision(const ov::Model& model, Config& config);
 
 /**
  * @brief Capabilities of the current host that the producer of the blob did not have. Non-empty means that the blob

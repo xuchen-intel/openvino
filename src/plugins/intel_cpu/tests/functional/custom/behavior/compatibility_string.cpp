@@ -30,15 +30,18 @@
 #include "openvino/op/convert.hpp"
 #include "openvino/op/convolution.hpp"
 #include "openvino/op/divide.hpp"
+#include "openvino/op/gather.hpp"
 #include "openvino/op/matmul.hpp"
 #include "openvino/op/multiply.hpp"
 #include "openvino/op/parameter.hpp"
 #include "openvino/op/power.hpp"
 #include "openvino/op/reduce_mean.hpp"
+#include "openvino/op/reduce_sum.hpp"
 #include "openvino/op/relu.hpp"
 #include "openvino/op/softmax.hpp"
 #include "openvino/op/sqrt.hpp"
 #include "openvino/op/subtract.hpp"
+#include "openvino/op/transpose.hpp"
 #include "openvino/runtime/core.hpp"
 #include "openvino/runtime/intel_cpu/properties.hpp"
 #include "openvino/runtime/internal_properties.hpp"
@@ -754,7 +757,7 @@ TEST_F(RuntimeRequirementsCPU, smoke_ConflictingImportPrecisionWarns) {
 // graph with its internal operations. The blobs are used as they were stored, they are compatible as long as the build
 // under test has the same major OpenVINO version as the build which produced them.
 //
-// To regenerate the blobs only for a major version change, on a host with f16 support:
+// To regenerate the blobs only for a major version change, on a host with bf16 and f16 support:
 // OV_CPU_GOLDEN_BLOBS_GENERATE=<dir> ov_cpu_func_tests --gtest_filter=GoldenBlobsCPU.*, then copy <dir>/*.blob to
 // data/blobs/.
 std::vector<float> make_values(size_t size, float scale) {
@@ -814,6 +817,27 @@ std::shared_ptr<ov::Model> make_compressed_fc_model() {
         ov::ParameterVector{data});
 }
 
+// bf16 / f16 data that is only moved and reduced, by nodes that handle it without the bf16 / f16 hardware support
+// (low_precision_capabilities() in runtime_requirements.cpp): the blob does not require that support and also runs
+// on hosts without it
+std::shared_ptr<ov::Model> make_movement_model(const ov::element::Type& precision) {
+    auto data = std::make_shared<ov::op::v0::Parameter>(ov::element::f32, ov::Shape{1, 8, 16, 16});
+    auto low_precision = std::make_shared<ov::op::v0::Convert>(data, precision);
+    auto gathered = std::make_shared<ov::op::v8::Gather>(low_precision,
+                                                         ov::op::v0::Constant::create(ov::element::i32, {3}, {3, 1, 0}),
+                                                         ov::op::v0::Constant::create(ov::element::i32, {}, {1}));
+    auto concat = std::make_shared<ov::op::v0::Concat>(ov::OutputVector{low_precision, gathered}, 1);
+    auto transposed =
+        std::make_shared<ov::op::v1::Transpose>(concat,
+                                                ov::op::v0::Constant::create(ov::element::i32, {4}, {0, 2, 3, 1}));
+    auto reduced = std::make_shared<ov::op::v1::ReduceSum>(transposed,
+                                                           ov::op::v0::Constant::create(ov::element::i32, {1}, {3}),
+                                                           true);
+    return std::make_shared<ov::Model>(
+        ov::OutputVector{std::make_shared<ov::op::v0::Convert>(reduced, ov::element::f32)},
+        ov::ParameterVector{data});
+}
+
 struct GoldenBlob {
     std::string name;
     std::function<std::shared_ptr<ov::Model>()> make_model;
@@ -824,6 +848,7 @@ struct GoldenBlob {
 
 std::vector<GoldenBlob> golden_blobs() {
     const ov::AnyMap f32 = {ov::hint::inference_precision(ov::element::f32)};
+    const ov::AnyMap accuracy = {ov::hint::execution_mode(ov::hint::ExecutionMode::ACCURACY)};
     return {
         {"conv_relu_f32", make_conv_relu_model, f32, "", 1e-4f},
         {"conv_relu_f16",
@@ -834,6 +859,22 @@ std::vector<GoldenBlob> golden_blobs() {
         {"eltwise_chain_f32", make_eltwise_chain_model, f32, "dnnl.avx2", 1e-4f},
         {"rms_f32", make_rms_model, f32, "ov.avx2", 1e-4f},
         {"compressed_fc_u8_f32", make_compressed_fc_model, f32, "dnnl.avx2,ov.avx2", 1e-3f},
+        // ACCURACY keeps the bf16 / f16 data on the producer; a host without bf16 / f16 support imports it as well
+        // (dnnl.avx2: the Converts become snippets Subgraphs)
+        {"movement_bf16_accuracy",
+         [] {
+             return make_movement_model(ov::element::bf16);
+         },
+         accuracy,
+         "dnnl.avx2",
+         1e-2f},
+        {"movement_f16_accuracy",
+         [] {
+             return make_movement_model(ov::element::f16);
+         },
+         accuracy,
+         "dnnl.avx2",
+         1e-2f},
     };
 }
 

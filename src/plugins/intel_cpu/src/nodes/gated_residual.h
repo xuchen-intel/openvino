@@ -43,8 +43,6 @@ public:
     void execute(const dnnl::stream& strm) override;
     const std::vector<impl_desc_type>& getDefaultImplPriority() override;
     static bool isSupportedOperation(const std::shared_ptr<const ov::Node>& op, std::string& errorMessage) noexcept;
-    // Host capabilities the node needs for the op; checked by isSupportedOperation() and stored in the runtime
-    // requirements of compiled blobs (single source, see utils/cpu_capabilities.hpp).
     static Capabilities requiredCapabilities(const std::shared_ptr<const ov::Node>& op);
     // Whether the op in its compressed form is worth running: isSupportedOperation plus the limits of the oneDNN
     // weights decompression the projections run through, for each of its weights.

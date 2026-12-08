@@ -35,8 +35,6 @@ public:
     void execute(const dnnl::stream& strm) override;
     void createPrimitive() override;
     static bool isSupportedOperation(const std::shared_ptr<const ov::Node>& op, std::string& errorMessage) noexcept;
-    // Host capabilities the node needs for the op; checked by isSupportedOperation() and stored in the runtime
-    // requirements of compiled blobs (single source, see utils/cpu_capabilities.hpp).
     static Capabilities requiredCapabilities(const std::shared_ptr<const ov::Node>& op);
 
 private:

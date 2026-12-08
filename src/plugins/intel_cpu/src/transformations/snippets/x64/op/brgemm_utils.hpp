@@ -133,10 +133,7 @@ inline bool is_i8_supported() {
            dnnl::impl::cpu::x64::mayiuse(dnnl::impl::cpu::x64::avx2_vnni);
 }
 
-/// \brief Capability (utils/cpu_capabilities.hpp) a brgemm with an input of this precision needs: after the precision
-/// propagation such a brgemm runs in a bf16 / f16 / int8 BrgemmConfig, whose ISA is the one checked by
-/// is_bf16_supported() / is_fp16_supported() / is_i8_supported() (BrgemmConfig::validate() throws otherwise).
-/// Empty for f32 (the Subgraph code generator ISA is enough).
+/// \brief Capability a brgemm with an input of this precision needs
 inline std::string_view required_capability(const ov::element::Type& precision) {
     if (precision == ov::element::bf16) {
         return capability::brgemm_bf16;

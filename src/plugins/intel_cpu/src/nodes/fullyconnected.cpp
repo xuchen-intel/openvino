@@ -143,9 +143,6 @@ bool FullyConnected::isSupportedOperation(const std::shared_ptr<const ov::Node>&
 }
 
 #if defined(OPENVINO_ARCH_X86_64)
-// Precision the activations of an fp8-weights FC run in: there is no f32 x fp8 kernel, so the constant is folded unless
-// the activations end up bf16/f16. f32 counts as bf16 under the bf16 hint (enforced later) unless the node is excluded
-// from it.
 static ov::element::Type fp8ActivationPrecision(const std::shared_ptr<const ov::Node>& op, const Config& config) {
     auto activationPrecision = op->get_input_element_type(0);
     if (activationPrecision == ov::element::f32 && config.inferencePrecision == ov::element::bf16 &&
@@ -160,10 +157,8 @@ static ov::element::Type fp8ActivationPrecision(const std::shared_ptr<const ov::
 Capabilities FullyConnected::requiredCompressedCapabilities([[maybe_unused]] const std::shared_ptr<const ov::Node>& op,
                                                             [[maybe_unused]] const Config& config) {
 #if defined(OPENVINO_ARCH_X86_64)
-    // the gate checks avx2 with the OpenVINO view, the weights decompression runs in oneDNN
     Capabilities caps{capability::ov_avx2, capability::dnnl_avx2};
     if (any_of(op->get_input_element_type(WEIGHTS), ov::element::f8e4m3, ov::element::f8e5m2)) {
-        // no fp8 configuration for other activation precisions: such an op is not supported at all
         const auto activationPrecision = fp8ActivationPrecision(op, config);
         if (activationPrecision == ov::element::f16) {
             caps.push_back(capability::fp8_f16);
@@ -197,7 +192,6 @@ bool FullyConnected::isSupportedCompressedOperation([[maybe_unused]] const std::
 
         const auto weightsPrecision = op->get_input_element_type(WEIGHTS);
         if (any_of(weightsPrecision, ov::element::f8e4m3, ov::element::f8e5m2)) {
-            // the fp8 capability is part of requiredCompressedCapabilities() for bf16/f16 activations
             if (none_of(fp8ActivationPrecision(op, config), ov::element::bf16, ov::element::f16)) {
                 return false;
             }

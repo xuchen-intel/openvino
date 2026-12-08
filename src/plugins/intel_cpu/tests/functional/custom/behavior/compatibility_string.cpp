@@ -532,7 +532,6 @@ TEST_F(CompatibilityStringCPU, smoke_CacheKeyIsPerCpuModel) {
               caching_properties.end());
 }
 
-// Identity cache encryption keeps the model XML in the blob readable, so that the stored rt_info can be checked.
 ov::AnyMap plain_blob_config(ov::AnyMap config = {}) {
     ov::EncryptionCallbacks identity;
     identity.encrypt = [](const std::string& str) {
@@ -562,7 +561,6 @@ TEST_F(RuntimeRequirementsCPU, smoke_InferencePrecisionOfProducerIsKeptOnImport)
                                         plain_blob_config({ov::hint::inference_precision(ov::element::f32)}));
     const auto f32_blob = export_blob(f32_model);
     EXPECT_NE(f32_blob.find("intel_cpu_producer_info"), std::string::npos);
-    // without the stored precision a bf16 host would lower the f32 graph to bf16 on import
     EXPECT_EQ(imported_precision(core, f32_blob, {}), ov::element::f32);
     EXPECT_EQ(imported_precision(core, f32_blob, {ov::hint::inference_precision(ov::element::bf16)}), ov::element::f32);
 
@@ -581,8 +579,6 @@ TEST_F(RuntimeRequirementsCPU, smoke_InferencePrecisionOfProducerIsKeptOnImport)
     }
 }
 
-// bf16 / f16 data requires the hardware support only where a node can not handle it without (per node type, see
-// low_precision_capabilities() in runtime_requirements.cpp).
 TEST_F(RuntimeRequirementsCPU, smoke_LowPrecisionRequirementIsPerNode) {
     SKIP_IF_CURRENT_TEST_IS_DISABLED();
 #if defined(OPENVINO_ARCH_X86_64)
@@ -590,7 +586,6 @@ TEST_F(RuntimeRequirementsCPU, smoke_LowPrecisionRequirementIsPerNode) {
     const auto caps_of = [&](const ov::element::Type& precision, const Body& body) {
         auto data = std::make_shared<ov::op::v0::Parameter>(precision, ov::Shape{1, 3, 8, 8});
         auto low_precision_model = std::make_shared<ov::Model>(ov::OutputVector{body(data)}, ov::ParameterVector{data});
-        // ACCURACY keeps the bf16 / f16 tensors of the model, without snippets the Relu stays an Eltwise node
         const auto requirements = core.compile_model(low_precision_model,
                                                      ov::test::utils::DEVICE_CPU,
                                                      ov::hint::execution_mode(ov::hint::ExecutionMode::ACCURACY),
@@ -611,16 +606,13 @@ TEST_F(RuntimeRequirementsCPU, smoke_LowPrecisionRequirementIsPerNode) {
     for (const auto& [precision, supported] : {std::pair{ov::element::bf16, ov::with_cpu_x86_avx512_core()},
                                                std::pair{ov::element::f16, ov::with_cpu_x86_avx512_core_fp16()}}) {
         if (!supported) {
-            continue;  // the pipeline converts the tensors to f32
+            continue;
         }
         tested = true;
         SCOPED_TRACE(precision.to_string());
         const auto cap = "," + precision.to_string() + ",";
-        // no oneDNN softmax primitive without the support
         EXPECT_NE(caps_of(precision, softmax).find(cap), std::string::npos);
-        // the data is only moved
         EXPECT_EQ(caps_of(precision, concat).find(cap), std::string::npos);
-        // the Eltwise kernel handles f16 everywhere, bf16 only with the support
         EXPECT_EQ(caps_of(precision, relu).find(cap) != std::string::npos, precision == ov::element::bf16);
     }
     if (!tested) {
@@ -642,7 +634,6 @@ TEST_F(RuntimeRequirementsCPU, smoke_ExactIsaCapabilityChecksTheHost) {
 
 class LogCapture {
 public:
-    // set_log_callback() keeps a pointer to the callback, so it is a member
     LogCapture()
         : m_callback([this](std::string_view message) {
               m_log += message;
@@ -665,8 +656,6 @@ private:
     std::function<void(std::string_view)> m_callback;
 };
 
-// Replaces the producer's host capabilities stored in the blob by an unknown one of the same length (the layout of the
-// blob stays valid), as if the blob was produced on a CPU without any of the capabilities of this host.
 std::string with_less_capable_producer(std::string blob) {
     const auto key_pos = blob.find("HOST_CAPABILITIES");
     if (key_pos == std::string::npos) {
@@ -702,7 +691,6 @@ TEST_F(RuntimeRequirementsCPU, smoke_ImportOnMoreCapableHostWarns) {
     if (other_blob.empty()) {
         GTEST_SKIP() << "the host has none of the capabilities, no CPU is less capable";
     }
-    // the blob is accepted: only the requirements decide, not the producer's CPU
     EXPECT_EQ(import_log(other_blob, {}).find(warning), std::string::npos);
     const auto log = import_log(other_blob, warn);
     EXPECT_NE(log.find(warning), std::string::npos) << log;
@@ -715,7 +703,6 @@ TEST_F(RuntimeRequirementsCPU, smoke_ImportOnMoreCapableHostWarns) {
 
 TEST_F(RuntimeRequirementsCPU, smoke_ConflictingImportPrecisionWarns) {
     SKIP_IF_CURRENT_TEST_IS_DISABLED();
-    // what an explicit bf16 request resolves to on this host (f32 without bf16 support)
     const auto host_bf16 =
         core.compile_model(model, ov::test::utils::DEVICE_CPU, ov::hint::inference_precision(ov::element::bf16))
             .get_property(ov::hint::inference_precision);
@@ -737,15 +724,12 @@ TEST_F(RuntimeRequirementsCPU, smoke_ConflictingImportPrecisionWarns) {
         config.emplace(ov::hint::inference_precision(precision));
         return config;
     };
-    // no explicit request, or the same one: no warning
     EXPECT_EQ(import_log(f32_blob, warn).find(warning), std::string::npos);
     EXPECT_EQ(import_log(f32_blob, with(ov::element::f32)).find(warning), std::string::npos);
-    // bf16 is a conflict only where it does not resolve to f32
     const auto log = import_log(f32_blob, with(ov::element::bf16));
     EXPECT_EQ(log.find(warning) != std::string::npos, host_bf16 == ov::element::bf16) << log;
     if (host_bf16 == ov::element::bf16) {
         EXPECT_NE(log.find("requested inference precision bf16 is ignored"), std::string::npos) << log;
-        // without a log level the request is ignored silently
         EXPECT_EQ(import_log(f32_blob, {ov::hint::inference_precision(ov::element::bf16)}).find(warning),
                   std::string::npos);
     }
@@ -859,8 +843,6 @@ std::vector<GoldenBlob> golden_blobs() {
         {"eltwise_chain_f32", make_eltwise_chain_model, f32, "dnnl.avx2", 1e-4f},
         {"rms_f32", make_rms_model, f32, "ov.avx2", 1e-4f},
         {"compressed_fc_u8_f32", make_compressed_fc_model, f32, "dnnl.avx2,ov.avx2", 1e-3f},
-        // ACCURACY keeps the bf16 / f16 data on the producer; a host without bf16 / f16 support imports it as well
-        // (dnnl.avx2: the Converts become snippets Subgraphs)
         {"movement_bf16_accuracy",
          [] {
              return make_movement_model(ov::element::bf16);
@@ -942,7 +924,6 @@ TEST(GoldenBlobsCPU, smoke_StoredBlobsAreImportedOrRejectedByCapabilities) {
         OV_ASSERT_NO_THROW(imported = core.import_model(stream, ov::test::utils::DEVICE_CPU, golden.config));
         auto fresh = core.compile_model(golden.make_model(), ov::test::utils::DEVICE_CPU, golden.config);
         expect_close(infer(imported), infer(fresh), golden.tolerance);
-        // without ISA emulation the current runtime derives the same requirements
         if (std::getenv("OV_CPU_MAX_ISA") == nullptr && std::getenv("ONEDNN_MAX_CPU_ISA") == nullptr) {
             EXPECT_EQ(get_field(fresh.get_property(ov::runtime_requirements), "caps"), golden.caps);
         }

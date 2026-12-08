@@ -217,7 +217,6 @@ void RMSNorm::execute([[maybe_unused]] const dnnl::stream& strm) {
 }
 
 Capabilities RMSNorm::requiredCapabilities([[maybe_unused]] const std::shared_ptr<const ov::Node>& op) {
-    // the kernels are built for avx2 and avx512_core only
     return {capability::ov_avx2};
 }
 

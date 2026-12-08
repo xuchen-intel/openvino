@@ -167,7 +167,6 @@ ov::element::TypeVector GatedResidual::getSupportedCompressedWeightsTypes() {
 }
 
 Capabilities GatedResidual::requiredCapabilities([[maybe_unused]] const std::shared_ptr<const ov::Node>& op) {
-    // every mode runs JIT kernels built for avx2 and avx512_core only
     return {capability::ov_avx2};
 }
 

@@ -5,6 +5,7 @@
 #include "runtime_requirements.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <map>
 #include <memory>
 #include <optional>
@@ -32,8 +33,6 @@
 #include "openvino/core/type.hpp"
 #include "openvino/core/type/element_type.hpp"
 #include "openvino/core/version.hpp"
-#include "openvino/op/parameter.hpp"
-#include "openvino/op/result.hpp"
 #include "openvino/op/util/multi_subgraph_base.hpp"
 #include "openvino/opsets/opset.hpp"
 #include "ov_ops/fully_connected_compressed.hpp"
@@ -99,21 +98,74 @@ bool is_known_op(const ov::Node& node) {
            });
 }
 
+// What a CPU node needs for bf16 / f16 data (of any input or output) on a host without the hardware support of that
+// precision (hasHardwareSupport(), the `bf16` / `f16` capabilities), i.e. when a blob of a host with it is imported
+// there: nothing (the node handles the data, e.g. it moves it or selects an f32 implementation behind a converting
+// Reorder), other capabilities, or the hardware support itself. The hardware support is the default for every node
+// type not listed here, so a node is only listed with evidence: precision_node_probe.py of the skill
+// cpu-cache-compatibility (blobs of an AMX host with the capability removed, imported under AVX2 and SSE4.1
+// emulation and compared with the producer). On the other architectures there is no such evidence yet.
+Capabilities low_precision_capabilities([[maybe_unused]] Type type, const ov::element::Type& precision) {
+    Capabilities hardware{precision == ov::element::bf16 ? capability::bf16 : capability::f16};
+#if defined(OPENVINO_ARCH_X86_64)
+    switch (type) {
+    case Type::Input:
+    case Type::Output:
+    case Type::Convert:
+    case Type::Reshape:
+    case Type::Transpose:
+    case Type::Concatenation:
+    case Type::Split:
+    case Type::StridedSlice:
+    case Type::Gather:
+    case Type::GatherElements:
+    case Type::GatherND:
+    case Type::Broadcast:
+    case Type::Tile:
+    case Type::Pad:
+    case Type::Roll:
+    case Type::DepthToSpace:
+    case Type::SpaceToDepth:
+    case Type::ShuffleChannels:
+    case Type::BatchToSpace:
+    case Type::SpaceToBatch:
+    case Type::ReverseSequence:
+    case Type::ExtractImagePatches:
+    case Type::ScatterUpdate:
+    case Type::ScatterNDUpdate:
+    case Type::ScatterElementsUpdate:
+    case Type::TopK:
+    case Type::CumSum:
+    case Type::Reduce:
+    case Type::NormalizeL2:
+    case Type::GRN:
+    case Type::Interpolate:
+    case Type::GridSample:
+    case Type::FakeQuantize:
+    // the generated code converts bf16 / f16 itself; the ISA it needs is part of Subgraph::requiredCapabilities()
+    case Type::Subgraph:
+        return {};
+    case Type::MVN:
+        // f16 loads and stores need AVX2 (jit_load_store_emitters.cpp), which every host with f16 support has
+        return precision == ov::element::f16 ? Capabilities{capability::dnnl_avx2} : Capabilities{};
+    case Type::Eltwise:  // the bf16 kernel crashes (SIGSEGV) without bf16 support
+    case Type::Lrn:      // oneDNN has no bf16 LRN without bf16 support
+        return precision == ov::element::f16 ? Capabilities{} : hardware;
+    default:
+        // e.g. Convolution, Deconvolution, FullyConnected, MatMul, Softmax, Pooling: no primitive without the support
+        return hardware;
+    }
+#else
+    return hardware;
+#endif
+}
+
 class RequirementsCollector {
 public:
     explicit RequirementsCollector(const Config& config) : m_config(config) {}
 
     void collect(const std::shared_ptr<const ov::Model>& model) {
         collect_model(model, false);
-        // The transformation pipeline keeps bf16 / f16 tensors only on hosts with the hardware support
-        // (transformation_pipeline.cpp, get_convert_precisions()), the nodes are not guaranteed to handle them
-        // otherwise.
-        if (m_has_bf16_tensors && has_capability(capability::bf16).value_or(false)) {
-            m_caps.emplace(capability::bf16);
-        }
-        if (m_has_f16_tensors || m_config.inferencePrecision == ov::element::f16) {
-            m_caps.emplace(capability::f16);
-        }
     }
 
     [[nodiscard]] std::string caps() const {
@@ -127,7 +179,6 @@ public:
 private:
     void collect_model(const std::shared_ptr<const ov::Model>& model, bool in_snippets) {
         for (const auto& node : model->get_ordered_ops()) {
-            collect_tensor_precisions(*node);
             // no CPU nodes are created for the body of a snippets Subgraph, the Subgraph node covers it
             if (!in_snippets) {
                 collect_node_caps(node);
@@ -141,13 +192,27 @@ private:
         }
     }
 
-    void collect_tensor_precisions(const ov::Node& node) {
-        if (ov::is_type<ov::op::v0::Parameter>(&node) || ov::is_type<ov::op::v0::Result>(&node)) {
-            return;
-        }
-        for (const auto& output : node.outputs()) {
-            m_has_bf16_tensors |= output.get_element_type() == ov::element::bf16;
-            m_has_f16_tensors |= output.get_element_type() == ov::element::f16;
+    // Requirements of a node that reads or writes bf16 / f16 data (low_precision_capabilities()). The transformation
+    // pipeline keeps bf16 / f16 tensors only on hosts with the hardware support (transformation_pipeline.cpp,
+    // get_convert_precisions()); bf16 data that is still there on a producer without bf16 support ran without it.
+    void collect_precision_caps(const ov::Node& node, Type type) {
+        for (const auto& precision : {ov::element::bf16, ov::element::f16}) {
+            if (precision == ov::element::bf16 && !has_capability(capability::bf16).value_or(false)) {
+                continue;
+            }
+            const auto is_precision = [&](const ov::element::Type& port_precision) {
+                return port_precision == precision;
+            };
+            bool uses_precision = false;
+            for (size_t i = 0; i < node.get_input_size() && !uses_precision; ++i) {
+                uses_precision = is_precision(node.get_input_element_type(i));
+            }
+            for (size_t i = 0; i < node.get_output_size() && !uses_precision; ++i) {
+                uses_precision = is_precision(node.get_output_element_type(i));
+            }
+            if (uses_precision) {
+                add(low_precision_capabilities(type, precision));
+            }
         }
     }
 
@@ -163,7 +228,9 @@ private:
             m_caps.insert(exact_isa_capability());
             return;
         }
-        switch (TypeFromName(node->get_type_name())) {
+        const auto type = TypeFromName(node->get_type_name());
+        collect_precision_caps(*node, type);
+        switch (type) {
         case Type::Subgraph:
             add(node::Subgraph::requiredCapabilities(node));
             break;
@@ -330,8 +397,6 @@ private:
 
     const Config& m_config;
     std::set<std::string> m_caps;
-    bool m_has_bf16_tensors = false;
-    bool m_has_f16_tensors = false;
 };
 
 std::vector<std::string> split(const std::string& str, char delim) {

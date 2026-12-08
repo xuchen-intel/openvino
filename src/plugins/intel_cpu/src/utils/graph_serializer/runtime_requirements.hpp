@@ -34,7 +34,8 @@ static constexpr uint64_t runtime_requirements_max_size = 4096;
  *          only what it really uses. "ov." capabilities are checked with the OpenVINO CPU feature detection, "dnnl."
  *          capabilities with oneDNN. Examples: ov.avx2 for RMS and GatedResidual, ov.amx_bf16 for LLMMLP and
  *          QKVProjection, dnnl.avx2 for compressed matmuls (plus ov.avx2 for FullyConnectedCompressed), bf16 / f16 for
- *          bf16 / f16 tensors and f16 for the f16 inference precision. A snippets Subgraph needs dnnl.avx2 on x86_64,
+ *          bf16 / f16 data of a node that can not handle it without that hardware support (e.g. Convolution, MatMul,
+ *          Softmax; not e.g. Gather, Reshape or Reduce). A snippets Subgraph needs dnnl.avx2 on x86_64,
  *          dnnl.asimd on arm64 and ov.rvv on riscv64. Ops unknown to the plugin (custom extension ops) need
  *          dnnl.exact_isa.<hash>: exactly the producer's oneDNN ISA.
  *

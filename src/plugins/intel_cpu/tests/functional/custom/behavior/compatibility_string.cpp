@@ -15,14 +15,17 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common_test_utils/common_utils.hpp"
 #include "common_test_utils/file_utils.hpp"
 #include "common_test_utils/subgraph_builders/conv_pool_relu.hpp"
+#include "internal_properties.hpp"
 #include "openvino/core/log.hpp"
 #include "openvino/core/version.hpp"
 #include "openvino/op/add.hpp"
+#include "openvino/op/concat.hpp"
 #include "openvino/op/constant.hpp"
 #include "openvino/op/convert.hpp"
 #include "openvino/op/convolution.hpp"
@@ -33,6 +36,7 @@
 #include "openvino/op/power.hpp"
 #include "openvino/op/reduce_mean.hpp"
 #include "openvino/op/relu.hpp"
+#include "openvino/op/softmax.hpp"
 #include "openvino/op/sqrt.hpp"
 #include "openvino/op/subtract.hpp"
 #include "openvino/runtime/core.hpp"
@@ -574,22 +578,51 @@ TEST_F(RuntimeRequirementsCPU, smoke_InferencePrecisionOfProducerIsKeptOnImport)
     }
 }
 
-TEST_F(RuntimeRequirementsCPU, smoke_F16TensorsRequireF16) {
+// bf16 / f16 data requires the hardware support only where a node can not handle it without (per node type, see
+// low_precision_capabilities() in runtime_requirements.cpp).
+TEST_F(RuntimeRequirementsCPU, smoke_LowPrecisionRequirementIsPerNode) {
     SKIP_IF_CURRENT_TEST_IS_DISABLED();
 #if defined(OPENVINO_ARCH_X86_64)
-    if (!ov::with_cpu_x86_avx512_core_fp16()) {
-        GTEST_SKIP() << "the f16 tensors are converted to f32 without f16 support";
+    using Body = std::function<ov::Output<ov::Node>(const std::shared_ptr<ov::Node>&)>;
+    const auto caps_of = [&](const ov::element::Type& precision, const Body& body) {
+        auto data = std::make_shared<ov::op::v0::Parameter>(precision, ov::Shape{1, 3, 8, 8});
+        auto low_precision_model = std::make_shared<ov::Model>(ov::OutputVector{body(data)}, ov::ParameterVector{data});
+        // ACCURACY keeps the bf16 / f16 tensors of the model, without snippets the Relu stays an Eltwise node
+        const auto requirements = core.compile_model(low_precision_model,
+                                                     ov::test::utils::DEVICE_CPU,
+                                                     ov::hint::execution_mode(ov::hint::ExecutionMode::ACCURACY),
+                                                     ov::intel_cpu::snippets_mode(ov::intel_cpu::SnippetsMode::DISABLE))
+                                      .get_property(ov::runtime_requirements);
+        return "," + get_field(requirements, "caps") + ",";
+    };
+    const Body softmax = [](const std::shared_ptr<ov::Node>& data) {
+        return std::make_shared<ov::op::v8::Softmax>(data, 1);
+    };
+    const Body concat = [](const std::shared_ptr<ov::Node>& data) {
+        return std::make_shared<ov::op::v0::Concat>(ov::OutputVector{data, data}, 1);
+    };
+    const Body relu = [](const std::shared_ptr<ov::Node>& data) {
+        return std::make_shared<ov::op::v0::Relu>(data);
+    };
+    bool tested = false;
+    for (const auto& [precision, supported] : {std::pair{ov::element::bf16, ov::with_cpu_x86_avx512_core()},
+                                               std::pair{ov::element::f16, ov::with_cpu_x86_avx512_core_fp16()}}) {
+        if (!supported) {
+            continue;  // the pipeline converts the tensors to f32
+        }
+        tested = true;
+        SCOPED_TRACE(precision.to_string());
+        const auto cap = "," + precision.to_string() + ",";
+        // no oneDNN softmax primitive without the support
+        EXPECT_NE(caps_of(precision, softmax).find(cap), std::string::npos);
+        // the data is only moved
+        EXPECT_EQ(caps_of(precision, concat).find(cap), std::string::npos);
+        // the Eltwise kernel handles f16 everywhere, bf16 only with the support
+        EXPECT_EQ(caps_of(precision, relu).find(cap) != std::string::npos, precision == ov::element::bf16);
     }
-    auto data = std::make_shared<ov::op::v0::Parameter>(ov::element::f16, ov::Shape{1, 3, 8, 8});
-    auto relu = std::make_shared<ov::op::v0::Relu>(data);
-    auto f16_model = std::make_shared<ov::Model>(ov::OutputVector{relu}, ov::ParameterVector{data});
-    // ACCURACY keeps the f16 tensors of the model (no f16 inference precision)
-    const auto accuracy = core.compile_model(f16_model,
-                                             ov::test::utils::DEVICE_CPU,
-                                             ov::hint::execution_mode(ov::hint::ExecutionMode::ACCURACY))
-                              .get_property(ov::runtime_requirements);
-    const auto caps = "," + get_field(accuracy, "caps") + ",";
-    EXPECT_NE(caps.find(",f16,"), std::string::npos) << accuracy;
+    if (!tested) {
+        GTEST_SKIP() << "the bf16 / f16 tensors are converted to f32 without bf16 / f16 support";
+    }
 #else
     GTEST_SKIP() << "x86_64 only";
 #endif

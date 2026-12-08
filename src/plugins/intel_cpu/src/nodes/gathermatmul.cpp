@@ -94,7 +94,6 @@ bool GatherMatmul::isSupportedOperation(const std::shared_ptr<const ov::Node>& o
 Capabilities GatherMatmul::requiredCompressedCapabilities([[maybe_unused]] const std::shared_ptr<const ov::Node>& op,
                                                           [[maybe_unused]] const Config& config) {
 #ifdef OPENVINO_ARCH_X86_64
-    // the weights decompression runs in oneDNN (no fp8 weights, see getSupportedCompressedWeightsTypes())
     return {capability::dnnl_avx2};
 #else
     return {};

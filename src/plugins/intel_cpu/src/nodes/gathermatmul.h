@@ -44,8 +44,6 @@ public:
                                                size_t OC,
                                                size_t G,
                                                const Config& config) noexcept;
-    // Host capabilities the node needs for a compressed op; checked by isSupportedCompressedOperation() and stored in
-    // the runtime requirements of compiled blobs (single source, see utils/cpu_capabilities.hpp).
     static Capabilities requiredCompressedCapabilities(const std::shared_ptr<const ov::Node>& op, const Config& config);
     static ov::element::TypeVector getSupportedCompressedWeightsTypes();
     static ov::element::TypeVector getSupportedCompressedActivationsTypes();

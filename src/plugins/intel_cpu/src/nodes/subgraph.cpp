@@ -223,7 +223,6 @@ struct SubgraphShapeInferResult {
 
 }  // namespace
 
-// The lowest ISA the code generator emits code for
 static Capabilities hostIsaCapabilities() {
 #if defined(OPENVINO_ARCH_X86_64)
     return {capability::dnnl_avx2};

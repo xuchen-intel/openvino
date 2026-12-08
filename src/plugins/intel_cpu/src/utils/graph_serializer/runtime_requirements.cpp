@@ -72,7 +72,6 @@ std::string runtime_version() {
            std::to_string(OPENVINO_VERSION_PATCH);
 }
 
-// Ops of the OpenVINO opsets and of the CPU plugin extension (the ones the blob deserializer knows).
 bool is_known_op(const ov::Node& node) {
     static const std::set<ov::DiscreteTypeInfo> plugin_ops = [] {
         std::set<ov::DiscreteTypeInfo> types;
@@ -98,13 +97,6 @@ bool is_known_op(const ov::Node& node) {
            });
 }
 
-// What a CPU node needs for bf16 / f16 data (of any input or output) on a host without the hardware support of that
-// precision (hasHardwareSupport(), the `bf16` / `f16` capabilities), i.e. when a blob of a host with it is imported
-// there: nothing (the node handles the data, e.g. it moves it or selects an f32 implementation behind a converting
-// Reorder), other capabilities, or the hardware support itself. The hardware support is the default for every node
-// type not listed here, so a node is only listed with evidence: precision_node_probe.py of the skill
-// cpu-cache-compatibility (blobs of an AMX host with the capability removed, imported under AVX2 and SSE4.1
-// emulation and compared with the producer). On the other architectures there is no such evidence yet.
 Capabilities low_precision_capabilities([[maybe_unused]] Type type, const ov::element::Type& precision) {
     Capabilities hardware{precision == ov::element::bf16 ? capability::bf16 : capability::f16};
 #if defined(OPENVINO_ARCH_X86_64)
@@ -142,17 +134,14 @@ Capabilities low_precision_capabilities([[maybe_unused]] Type type, const ov::el
     case Type::Interpolate:
     case Type::GridSample:
     case Type::FakeQuantize:
-    // the generated code converts bf16 / f16 itself; the ISA it needs is part of Subgraph::requiredCapabilities()
     case Type::Subgraph:
         return {};
     case Type::MVN:
-        // f16 loads and stores need AVX2 (jit_load_store_emitters.cpp), which every host with f16 support has
         return precision == ov::element::f16 ? Capabilities{capability::dnnl_avx2} : Capabilities{};
-    case Type::Eltwise:  // the bf16 kernel crashes (SIGSEGV) without bf16 support
-    case Type::Lrn:      // oneDNN has no bf16 LRN without bf16 support
+    case Type::Eltwise:
+    case Type::Lrn:
         return precision == ov::element::f16 ? Capabilities{} : hardware;
     default:
-        // e.g. Convolution, Deconvolution, FullyConnected, MatMul, Softmax, Pooling: no primitive without the support
         return hardware;
     }
 #else
@@ -179,7 +168,6 @@ public:
 private:
     void collect_model(const std::shared_ptr<const ov::Model>& model, bool in_snippets) {
         for (const auto& node : model->get_ordered_ops()) {
-            // no CPU nodes are created for the body of a snippets Subgraph, the Subgraph node covers it
             if (!in_snippets) {
                 collect_node_caps(node);
             }
@@ -192,9 +180,6 @@ private:
         }
     }
 
-    // Requirements of a node that reads or writes bf16 / f16 data (low_precision_capabilities()). The transformation
-    // pipeline keeps bf16 / f16 tensors only on hosts with the hardware support (transformation_pipeline.cpp,
-    // get_convert_precisions()); bf16 data that is still there on a producer without bf16 support ran without it.
     void collect_precision_caps(const ov::Node& node, Type type) {
         for (const auto& precision : {ov::element::bf16, ov::element::f16}) {
             if (precision == ov::element::bf16 && !has_capability(capability::bf16).value_or(false)) {
@@ -216,13 +201,6 @@ private:
         }
     }
 
-    // Requirements of the CPU node the op becomes on import, as declared by the node itself: a node whose support check
-    // or code depends on the host ISA declares the capabilities in a static requiredCapabilities() and checks them in
-    // its own gate (utils/cpu_capabilities.hpp), so the requirements can not diverge from the gate. The switch only
-    // dispatches; it has no default label on purpose: a new node type does not compile (-Wswitch) until it is listed
-    // here, either with its requiredCapabilities() or in the group of nodes that select their implementation on the
-    // importing host with a reference fallback, or whose op falls back to its evaluate() (Type::Unknown: OpenVINO ops
-    // without a dedicated node).
     void collect_node_caps(const std::shared_ptr<const ov::Node>& node) {
         if (!is_known_op(*node)) {
             m_caps.insert(exact_isa_capability());
@@ -254,7 +232,7 @@ private:
             }
             break;
 #if defined(OPENVINO_ARCH_X86_64)
-        case Type::GatedResidual:  // x86-64 only node
+        case Type::GatedResidual:
             add(node::GatedResidual::requiredCapabilities(node));
             break;
 #else
@@ -501,15 +479,12 @@ std::optional<ov::element::Type> apply_producer_precision(const ov::Model& model
     const ov::element::Type precision(stored.value());
     ov::element::Type effective;
     if (precision == ov::element::bf16 || precision == ov::element::f16) {
-        // same fallback as for an explicitly requested precision (Config::readProperties)
         effective = hasHardwareSupport(precision) ? precision : ov::element::f32;
     } else if (precision == ov::element::f32 || precision == ov::element::dynamic) {
         effective = precision;
     } else {
         OPENVINO_THROW("[CPU] Cannot import compiled blob: invalid stored inference precision ", stored.value());
     }
-    // config.inferencePrecision is the request as resolved on this host (e.g. bf16 -> f32 without bf16 support), so
-    // a request that this host would have resolved to the stored precision anyway is not a conflict
     const auto requested = config.inferencePrecision;
     config.inferencePrecision = effective;
     if (config.inferencePrecisionSetExplicitly && requested != effective) {

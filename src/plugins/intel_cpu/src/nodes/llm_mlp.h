@@ -38,8 +38,6 @@ public:
     static bool isSupportedOperation(const std::shared_ptr<const ov::Node>& op,
                                      std::string& errorMessage,
                                      uint64_t fcDynamicQuantizationGroupSize = 0) noexcept;
-    // Host capabilities the node needs for the op (its kernels are AMX only); checked by isSupportedOperation() and
-    // stored in the runtime requirements of compiled blobs (single source, see utils/cpu_capabilities.hpp).
     static Capabilities requiredCapabilities(const std::shared_ptr<const ov::Node>& op);
 
 private:

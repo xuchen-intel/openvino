@@ -42,9 +42,6 @@ public:
     Subgraph(const std::shared_ptr<ov::Node>& op, const GraphContext::CPtr& context);
     ~Subgraph() override = default;
 
-    // Host capabilities the node needs for the op: the ISA of the code generator (checked when the node is created)
-    // plus the brgemm precisions of its body (checked by BrgemmConfig when the body is lowered). Stored in the runtime
-    // requirements of compiled blobs (single source, see utils/cpu_capabilities.hpp).
     static Capabilities requiredCapabilities(const std::shared_ptr<const ov::Node>& op);
 
     void getSupportedDescriptors() override {};

@@ -644,7 +644,6 @@ void LLMMLP::execute([[maybe_unused]] const dnnl::stream& strm) {
 }
 
 Capabilities LLMMLP::requiredCapabilities(const std::shared_ptr<const ov::Node>& op) {
-    // f16 input runs the AMX-FP16 kernels, otherwise (bf16, or f32 lowered to bf16) the AMX-BF16 ones
     return {op->get_input_element_type(0) == ov::element::f16 ? capability::ov_amx_fp16 : capability::ov_amx_bf16};
 }
 

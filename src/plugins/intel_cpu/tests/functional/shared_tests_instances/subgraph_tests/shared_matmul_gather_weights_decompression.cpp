@@ -37,6 +37,24 @@ INSTANTIATE_TEST_SUITE_P(smoke_MatmulAndGatherSharedWeightsDecompression,
                                             ::testing::Values(true)),
                          SharedMatmulAndGatherWeightsDecompression::getTestCaseName);
 
+// Tied u3 embeddings: one u3 constant feeds both the Gather and the MatMul, both keep it compressed.
+const std::vector<GatherDecompressionShapeParams> input_shapes_u3 = {
+    {{128, 256}, {{}, {{256, 256}}}, 1, 0},
+    {{128, 256}, {{}, {{256, 256}}}, 1, 0, 16},
+    {{128, 256}, {{}, {{256, 256}}}, 1, 0, 32},
+};
+
+INSTANTIATE_TEST_SUITE_P(smoke_MatmulAndGatherSharedWeightsDecompression_u3,
+                         SharedMatmulAndGatherWeightsDecompression,
+                         ::testing::Combine(::testing::Values(utils::DEVICE_CPU),
+                                            ::testing::ValuesIn(input_shapes_u3),
+                                            ::testing::Values(ov::element::u3),
+                                            ::testing::ValuesIn(decompression_precisions),
+                                            ::testing::Values(ov::test::utils::DecompressionType::full),
+                                            ::testing::ValuesIn(decompression_subtract_types),
+                                            ::testing::Values(true)),
+                         SharedMatmulAndGatherWeightsDecompression::getTestCaseName);
+
 // F16/bf16 constant followed by a single Convert(f32) shared between Gather and MatMul,
 // covering the Convert-Gather fusion for hybrid precisions.
 const std::vector<ElementType> hybrid_weights_precisions = {ov::element::bf16, ov::element::f16};

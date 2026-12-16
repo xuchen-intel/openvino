@@ -932,10 +932,10 @@ TEST_F(RuntimeRequirementsCPU, smoke_ConflictingImportPrecisionWarns) {
 // Golden blobs: compiled model blobs stored in the repository as data/blobs/<arch>/*.blob, produced once by an earlier
 // build.
 // They check that the current runtime still reads such blobs: blob layout, requirements descriptor and the serialized
-// graph with its internal operations. The blobs are used as they were stored, they are compatible as long as the build
-// under test has the same major and minor OpenVINO version as the build which produced them.
+// graph with its internal operations. They are not regenerated for a version change: a blob of another major or minor
+// version is rejected, so the test imports them with the current version written into the descriptor.
 //
-// To regenerate the blobs only for a minor or major version change, per architecture: on an x86_64 host with bf16 and
+// To regenerate the blobs only for an intended incompatible change, per architecture: on an x86_64 host with bf16 and
 // f16 support, on an arm64 host with f16 and dot product support:
 // OV_CPU_GOLDEN_BLOBS_GENERATE=<dir> ov_cpu_func_tests --gtest_filter=GoldenBlobsCPU.*, then copy <dir>/*.blob to
 // data/blobs/<arch>/.
@@ -1180,13 +1180,21 @@ TEST(GoldenBlobsCPU, smoke_StoredBlobsAreImportedOrRejectedByCapabilities) {
         EXPECT_EQ(stored.rfind("meta=2.0;", 0), 0u) << stored;
         EXPECT_EQ(get_field(stored, "arch"), golden_architecture()) << stored;
         EXPECT_EQ(get_field(stored, "caps"), golden.caps) << stored;
-        const auto stored_version = get_field(stored, "ov");
-        ASSERT_EQ(stored_version.substr(0, stored_version.find('.', stored_version.find('.') + 1)),
-                  std::to_string(OPENVINO_VERSION_MAJOR) + "." + std::to_string(OPENVINO_VERSION_MINOR))
-            << "the golden blobs must be regenerated after a minor or major version change";
+        const auto runtime_version = std::to_string(OPENVINO_VERSION_MAJOR) + "." +
+                                     std::to_string(OPENVINO_VERSION_MINOR) + "." +
+                                     std::to_string(OPENVINO_VERSION_PATCH);
+        const auto with_version = [&](const std::string& version) {
+            return replace_blob_requirements(blob, replace_field(stored, "ov", version));
+        };
 
-        std::stringstream stream(blob);
-        if (check_requirements(core, stored) == ov::CompatibilityCheck::UNSUPPORTED) {
+        std::stringstream other_minor_stream(with_version(with_other_minor(runtime_version)));
+        OV_EXPECT_THROW((void)core.import_model(other_minor_stream, ov::test::utils::DEVICE_CPU, golden.config),
+                        ov::Exception,
+                        testing::HasSubstr("produced by OpenVINO"));
+
+        const auto current = replace_field(stored, "ov", runtime_version);
+        std::stringstream stream(with_version(runtime_version));
+        if (check_requirements(core, current) == ov::CompatibilityCheck::UNSUPPORTED) {
             // the host lacks a capability of the blob, it is rejected before the graph is read
             OV_EXPECT_THROW((void)core.import_model(stream, ov::test::utils::DEVICE_CPU, golden.config),
                             ov::Exception,

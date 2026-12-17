@@ -498,7 +498,6 @@ void Transformations::PreLpt(const std::vector<ov::element::Type>& defaultPrecis
     decompression_handling_manager.set_per_pass_validation(false);
     CPU_REGISTER_PASS_COMMON(decompression_handling_manager, ov::pass::InitNodeInfo);
     const bool useLpt = !defaultPrecisions.empty();
-    // Weights types the Gather node can decompress on the fly (see Gather::execCompressed)
     CPU_REGISTER_PASS_COMMON(decompression_handling_manager,
                              ov::pass::CompressedGatherTransformation,
                              std::vector<ov::element::Type>{ov::element::u8,

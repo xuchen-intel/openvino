@@ -55,7 +55,6 @@ public:
 
     template <typename OUT_TYPE, typename IN_TYPE>
     void execCompressed8Bit();
-    // Sub-byte element readers: return the element with flat index idx of a packed buffer.
     static int8_t get_i4(const uint8_t* src, size_t idx);
     static int8_t get_u4(const uint8_t* src, size_t idx);
     static int8_t get_u3(const uint8_t* src, size_t idx);

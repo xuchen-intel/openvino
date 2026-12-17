@@ -877,9 +877,7 @@ int8_t Gather::get_u4(const uint8_t* src, size_t idx) {
     return static_cast<int8_t>(val & 0xF);
 }
 
-// u3 is tightly packed LSB first: element idx occupies bits [3 * idx, 3 * idx + 3) of the buffer, so 8 elements fill
-// 3 bytes and an element may straddle two bytes. The next byte is read only when the element straddles, which keeps
-// the read inside the buffer for the last element.
+// u3 is tightly packed LSB first
 int8_t Gather::get_u3(const uint8_t* src, size_t idx) {
     const size_t bit = idx * 3;
     const size_t shift = bit & 7;

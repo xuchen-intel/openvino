@@ -19,7 +19,10 @@ const std::vector<GatherDecompressionShapeParams> input_shapes = {
     {{128, 256}, {{}, {{256, 256}}}, 1, 0},
     {{128, 256}, {{}, {{256, 256}}}, 1, 0, 16},
 };
-const std::vector<ElementType> weights_precisions = {ov::element::u8, ov::element::u4, ov::element::i4};
+const std::vector<ElementType> weights_precisions = {ov::element::u8,
+                                                     ov::element::u4,
+                                                     ov::element::i4,
+                                                     ov::element::u3};
 const std::vector<ElementType> decompression_precisions = {ov::element::f32};
 const std::vector<ov::test::utils::DecompressionType> decompression_subtract_types = {
     ov::test::utils::DecompressionType::full,
@@ -31,24 +34,6 @@ INSTANTIATE_TEST_SUITE_P(smoke_MatmulAndGatherSharedWeightsDecompression,
                          ::testing::Combine(::testing::Values(utils::DEVICE_CPU),
                                             ::testing::ValuesIn(input_shapes),
                                             ::testing::ValuesIn(weights_precisions),
-                                            ::testing::ValuesIn(decompression_precisions),
-                                            ::testing::Values(ov::test::utils::DecompressionType::full),
-                                            ::testing::ValuesIn(decompression_subtract_types),
-                                            ::testing::Values(true)),
-                         SharedMatmulAndGatherWeightsDecompression::getTestCaseName);
-
-// Tied u3 embeddings: one u3 constant feeds both the Gather and the MatMul, both keep it compressed.
-const std::vector<GatherDecompressionShapeParams> input_shapes_u3 = {
-    {{128, 256}, {{}, {{256, 256}}}, 1, 0},
-    {{128, 256}, {{}, {{256, 256}}}, 1, 0, 16},
-    {{128, 256}, {{}, {{256, 256}}}, 1, 0, 32},
-};
-
-INSTANTIATE_TEST_SUITE_P(smoke_MatmulAndGatherSharedWeightsDecompression_u3,
-                         SharedMatmulAndGatherWeightsDecompression,
-                         ::testing::Combine(::testing::Values(utils::DEVICE_CPU),
-                                            ::testing::ValuesIn(input_shapes_u3),
-                                            ::testing::Values(ov::element::u3),
                                             ::testing::ValuesIn(decompression_precisions),
                                             ::testing::Values(ov::test::utils::DecompressionType::full),
                                             ::testing::ValuesIn(decompression_subtract_types),

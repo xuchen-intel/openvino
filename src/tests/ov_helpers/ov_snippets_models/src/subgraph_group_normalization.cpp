@@ -40,8 +40,7 @@ std::shared_ptr<ov::Model> GroupNormalizationFunction::initReference() const {
 
     const auto snippets_result = std::make_shared<ov::snippets::op::Result>(groupNormalization);
     if (residual) {
-        // GroupNormalization Subgraph is completed, so neither Relu nor Add can be merged into it. Add can't be merged
-        // into the Relu Subgraph either, because Relu Subgraph -> GroupNormalization Subgraph -> Add would form a cycle.
+        // GroupNormalization Subgraph is completed, so neither Relu nor Add can be merged into it.
         auto relu_param = std::make_shared<op::v0::Parameter>(precision, input_shapes[0]);
         const auto relu_body = std::make_shared<ov::Model>(
             OutputVector{std::make_shared<ov::snippets::op::Result>(std::make_shared<ov::op::v0::Relu>(relu_param))},
@@ -69,7 +68,7 @@ std::shared_ptr<ov::Model> GroupNormalizationFunction::initReference() const {
 }
 
 std::shared_ptr<ov::Model> GroupNormalizationFunction::initLowered() const {
-    OPENVINO_ASSERT(!residual, "Lowered GroupNormalization model is not defined for the residual topology");
+    OPENVINO_ASSERT(!residual, "The residual topology is not supported by the lowered GroupNormalization model");
     auto data = std::make_shared<op::v0::Parameter>(precision, input_shapes[0]);
     auto scale = std::make_shared<op::v0::Parameter>(precision, input_shapes[1]);
     auto bias = std::make_shared<op::v0::Parameter>(precision, input_shapes[2]);

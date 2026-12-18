@@ -33,8 +33,6 @@ void TokenizeGNSnippetsTests::SetUp() {
     PartialShape scaleShiftShape = PartialShape{data_shape[1]};
     std::vector<PartialShape> input_shapes = { data_shape, scaleShiftShape, scaleShiftShape};
     snippets_model = std::make_shared<GroupNormalizationFunction>(input_shapes, num_group, eps, residual);
-    // Same composition as in SnippetsTokenization: GN tokenization and common tokenization in one GraphRewrite,
-    // so the GroupNormalization Subgraph meets the neighbouring eltwise Subgraphs.
     manager.register_pass<ov::snippets::pass::EnumerateNodes>();
     auto tokenization_passes = manager.register_pass<ov::pass::GraphRewrite>();
     tokenization_passes->add_matcher<ov::snippets::pass::TokenizeGNSnippets>();

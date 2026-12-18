@@ -44,7 +44,7 @@ namespace snippets {
  *                               Result[1,4,2,2]
  *
  * With residual = true the data goes through Relu first, and the Relu output feeds both GroupNormalization and an Add
- * after it (skip connection): Relu -> GroupNormalization -> Add(GroupNormalization, Relu).
+ * after it: Relu -> GroupNormalization -> Add(GroupNormalization, Relu).
  */
 class GroupNormalizationFunction : public SnippetsFunctionBase {
 public:

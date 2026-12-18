@@ -41,8 +41,6 @@ INSTANTIATE_TEST_SUITE_P(smoke_Snippets_GroupNormalization, GroupNormalization,
                              ::testing::Values(ov::test::utils::DEVICE_CPU)),
                      GroupNormalization::getTestCaseName);
 
-// Separate suite because the expected node and subgraph numbers differ: Relu, GroupNormalization and the residual
-// Add can't be merged into one Subgraph (GroupNormalization Subgraph is completed).
 const std::vector<ov::Shape> inputShapeResidual = {
     {2, 128, 4, 4},
     {1, 8, 1, 22},

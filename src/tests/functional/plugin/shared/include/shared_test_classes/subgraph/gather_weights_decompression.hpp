@@ -16,6 +16,10 @@ class GatherWeightsDecompressionBase : virtual public ov::test::SubgraphBaseTest
 protected:
     void generate_inputs(const std::vector<ov::Shape>& target_input_static_shapes) override;
     void check_results(const ov::element::Type& weights_precision, const size_t& num_exec_ops_expect);
+    // indices are generated over every valid position of the gather axis, negative ones included
+    void set_indices_range(const ov::Shape& data_shape, int axis);
+
+    size_t gather_axis_dim = 1;
 };
 
 /*

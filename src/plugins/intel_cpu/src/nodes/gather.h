@@ -34,6 +34,8 @@ public:
     void resolveInPlaceEdges(Edge::LOOK look) override;
 
     static bool isSupportedOperation(const std::shared_ptr<const ov::Node>& op, std::string& errorMessage) noexcept;
+    // weight types the compressed Gather decompresses itself (data input of GatherCompressed)
+    static ov::element::TypeVector getSupportedCompressedWeightsTypes();
 
     struct threadExecParams {
         std::vector<int> specIdxInBytes;

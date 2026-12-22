@@ -70,12 +70,21 @@ ov_set_threading_interface_for(${TARGET_NAME})
 
 # compiled models stored for GoldenBlobsCPU (custom/behavior/compatibility_string.cpp), placed next to the test binary
 set(CPU_GOLDEN_BLOBS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/custom/behavior/data/blobs)
-function(ov_cpu_add_golden_blobs TEST_TARGET_NAME)
-    add_custom_command(TARGET ${TEST_TARGET_NAME} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CPU_GOLDEN_BLOBS_DIR}
-                $<TARGET_FILE_DIR:${TEST_TARGET_NAME}>/cpu_golden_blobs)
-endfunction()
-ov_cpu_add_golden_blobs(${TARGET_NAME})
+file(GLOB_RECURSE CPU_GOLDEN_BLOBS CONFIGURE_DEPENDS ${CPU_GOLDEN_BLOBS_DIR}/*)
+# rewritten only when the set of files changes, so that a removed blob triggers a new copy as well
+string(REPLACE ";" "\n" CPU_GOLDEN_BLOBS_LIST "${CPU_GOLDEN_BLOBS}")
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/cpu_golden_blobs.list CONTENT "${CPU_GOLDEN_BLOBS_LIST}")
+set(CPU_GOLDEN_BLOBS_OUTPUT_DIR
+    ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}$<$<BOOL:${OV_GENERATOR_MULTI_CONFIG}>:/$<CONFIG>>/cpu_golden_blobs)
+list(TRANSFORM CPU_GOLDEN_BLOBS REPLACE "^${CPU_GOLDEN_BLOBS_DIR}" "${CPU_GOLDEN_BLOBS_OUTPUT_DIR}"
+     OUTPUT_VARIABLE CPU_GOLDEN_BLOBS_COPIES)
+add_custom_command(OUTPUT ${CPU_GOLDEN_BLOBS_COPIES}
+    COMMAND ${CMAKE_COMMAND} -E rm -rf ${CPU_GOLDEN_BLOBS_OUTPUT_DIR}
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CPU_GOLDEN_BLOBS_DIR} ${CPU_GOLDEN_BLOBS_OUTPUT_DIR}
+    DEPENDS ${CPU_GOLDEN_BLOBS} ${CMAKE_CURRENT_BINARY_DIR}/cpu_golden_blobs.list
+    COMMENT "Copying CPU golden blobs")
+add_custom_target(ov_cpu_func_tests_golden_blobs DEPENDS ${CPU_GOLDEN_BLOBS_COPIES})
+add_dependencies(${TARGET_NAME} ov_cpu_func_tests_golden_blobs)
 install(DIRECTORY ${CPU_GOLDEN_BLOBS_DIR}/
         DESTINATION tests/cpu_golden_blobs
         COMPONENT tests
@@ -85,7 +94,7 @@ ov_build_target_faster(${TARGET_NAME} PCH)
 
 include(cmake/specific_tests.cmake)
 if(TARGET ov_cpu_func_tests_subset)
-    ov_cpu_add_golden_blobs(ov_cpu_func_tests_subset)
+    add_dependencies(ov_cpu_func_tests_subset ov_cpu_func_tests_golden_blobs)
 endif()
 include(cmake/target_per_test.cmake)
 
